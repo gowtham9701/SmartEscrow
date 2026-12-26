@@ -16,6 +16,22 @@ SmartEscrow is a local-first platform for hiring and verifying software engineer
 > - The database connection string is **secret** and is intentionally **not** listed
 >   here — it lives only in Render's private environment variables.
 
+## Shared demo accounts
+
+Sign in at https://smart-escrow-gamma.vercel.app/login or use the demo account
+buttons on that page.
+
+| Demo role | Email | Password |
+|-----------|-------|----------|
+| Company / client (Apex Labs) | `client@apexlabs.io` | `Password123!` |
+| Freelancer / contributor (Ava Chen) | `ava.chen@smartescrow.io` | `Password123!` |
+
+These are publicly known, shared demo credentials. Data and balances may be changed
+by other users. Do not enter personal information or real payment details, reuse
+these passwords, or use these accounts in production. The demo payment gateway
+simulates payments; it does not transfer real money. Use an isolated local database
+for repeatable hiring and payment demonstrations.
+
 This version is optimized for the Indian market and uses Razorpay as the payment gateway, with fiat settlement in INR instead of USD-only rails.
 
 ## Core purpose

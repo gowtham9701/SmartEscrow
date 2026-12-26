@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { HomeStats } from '@/components/home-stats';
+import { HomeActions } from '@/components/home-actions';
 
 const SERVICES = [
   {
@@ -53,14 +54,7 @@ export default function HomePage() {
             through AI vetting, transparent hourly rates, and automated USD escrow that pays on
             verified delivery. Zero predatory commissions.
           </p>
-          <div className="flex flex-wrap gap-3 md:justify-end">
-            <Link href="/register?role=client" className="btn-navy">
-              Hire Talent
-            </Link>
-            <Link href="/register?role=contributor" className="btn-outline">
-              Find Work
-            </Link>
-          </div>
+          <HomeActions placement="hero" />
         </div>
       </section>
 
@@ -156,17 +150,7 @@ export default function HomePage() {
             <br />
             your team.
           </h2>
-          <div className="mt-10 flex flex-wrap gap-4">
-            <Link href="/register?role=client" className="btn-ink bg-paper text-coal hover:bg-paper/90">
-              Post a Job
-            </Link>
-            <Link
-              href="/register?role=contributor"
-              className="btn-outline border-paper/40 text-paper hover:bg-paper hover:text-coal"
-            >
-              Join as Talent
-            </Link>
-          </div>
+          <HomeActions placement="cta" />
         </div>
       </section>
 

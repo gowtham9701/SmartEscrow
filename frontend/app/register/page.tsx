@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { SiteHeader } from '@/components/site-header';
 import { useAuth } from '@/lib/auth-context';
 import { api } from '@/lib/api';
@@ -21,10 +21,16 @@ function RegisterForm() {
   const { completeRegistration } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
-  const initialRole = (params.get('role') as Role) || 'contributor';
+  const requestedRole = params.get('role');
 
   const [step, setStep] = useState<'details' | 'otp'>('details');
-  const [role, setRole] = usePersistentState<Role>('se_reg_role', initialRole === 'client' ? 'client' : 'contributor');
+  const [role, setRole] = useState<Role>(requestedRole === 'client' ? 'client' : 'contributor');
+
+  useEffect(() => {
+    if (requestedRole === 'client' || requestedRole === 'contributor') {
+      setRole(requestedRole);
+    }
+  }, [requestedRole]);
 
   // Non-sensitive fields are cached and reused next time (password is never cached).
   const [fullName, setFullName] = usePersistentState('se_reg_fullName', '');
@@ -140,6 +146,7 @@ function RegisterForm() {
                 <button
                   key={r}
                   type="button"
+                  aria-pressed={role === r}
                   onClick={() => setRole(r)}
                   className={`rounded-lg px-4 py-2.5 font-mono text-xs uppercase tracking-wide transition ${
                     role === r ? 'bg-navy text-paper' : 'text-ink/60 hover:text-ink'
