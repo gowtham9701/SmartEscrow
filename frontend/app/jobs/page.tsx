@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
@@ -18,17 +18,23 @@ export default function JobsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
+  const [error, setError] = useState('');
+  const requestId = useRef(0);
 
   const load = async () => {
+    const current = ++requestId.current;
     setLoading(true);
+    setError('');
     try {
       const res = await api.listJobs({
         search,
         category: category === 'All' ? '' : category,
       });
-      setJobs(res.jobs);
+      if (current === requestId.current) setJobs(res.jobs);
+    } catch (err) {
+      if (current === requestId.current) setError(err instanceof Error ? err.message : 'Could not load jobs.');
     } finally {
-      setLoading(false);
+      if (current === requestId.current) setLoading(false);
     }
   };
 
@@ -36,6 +42,8 @@ export default function JobsPage() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [category]);
+
+  useEffect(() => () => { requestId.current++; }, []);
 
   return (
     <div className="min-h-screen bg-bone">
@@ -94,6 +102,8 @@ export default function JobsPage() {
               <div key={i} className="h-60 animate-pulse rounded-2xl bg-ink/5" />
             ))}
           </div>
+        ) : error ? (
+          <div role="alert" className="text-sm text-rose-600">{error} <button className="font-bold underline" onClick={load}>Retry</button></div>
         ) : jobs.length === 0 ? (
           <EmptyState title="No roles found" body="Try a different search or category filter." />
         ) : (

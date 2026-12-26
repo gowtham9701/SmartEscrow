@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { Avatar, SkillChips, Stars, MatchBadge } from '@/components/ui';
-import { api, timeAgo } from '@/lib/api';
+import { api, ApiError, timeAgo } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import type { Job } from '@/lib/types';
 
@@ -17,6 +17,8 @@ export default function JobDetailPage() {
   const [job, setJob] = useState<Job | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   const [rate, setRate] = useState(90);
   const [cover, setCover] = useState('');
@@ -25,15 +27,25 @@ export default function JobDetailPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setNotFound(false);
+    setLoadError('');
     api
       .getJob(id)
       .then((j) => {
+        if (!active) return;
         setJob(j);
         setRate(Math.round((j.hourly_rate_min + j.hourly_rate_max) / 2));
       })
-      .catch(() => setNotFound(true))
-      .finally(() => setLoading(false));
-  }, [id]);
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 404) setNotFound(true);
+        else setLoadError(err instanceof Error ? err.message : 'Could not load job.');
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [id, attempt]);
 
   const apply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,12 +77,13 @@ export default function JobDetailPage() {
     );
   }
 
-  if (notFound || !job) {
+  if (notFound || loadError || !job) {
     return (
       <div className="min-h-screen bg-bone">
         <SiteHeader />
         <div className="container-x py-20 text-center">
-          <h1 className="display text-3xl">Job not found</h1>
+          <h1 className="display text-3xl">{loadError ? 'Could not load job' : 'Job not found'}</h1>
+          {loadError && <p role="alert" className="mt-4 text-rose-600">{loadError} <button className="font-bold underline" onClick={() => setAttempt((n) => n + 1)}>Retry</button></p>}
           <Link href="/jobs" className="btn-navy mt-6">Back to jobs</Link>
         </div>
       </div>

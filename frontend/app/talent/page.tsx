@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
@@ -12,14 +12,20 @@ export default function TalentPage() {
   const [talent, setTalent] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [error, setError] = useState('');
+  const requestId = useRef(0);
 
   const load = async () => {
+    const current = ++requestId.current;
     setLoading(true);
+    setError('');
     try {
       const res = await api.listTalent({ search });
-      setTalent(res.talent);
+      if (current === requestId.current) setTalent(res.talent);
+    } catch (err) {
+      if (current === requestId.current) setError(err instanceof Error ? err.message : 'Could not load talent.');
     } finally {
-      setLoading(false);
+      if (current === requestId.current) setLoading(false);
     }
   };
 
@@ -27,6 +33,8 @@ export default function TalentPage() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => () => { requestId.current++; }, []);
 
   return (
     <div className="min-h-screen bg-bone">
@@ -64,6 +72,8 @@ export default function TalentPage() {
               <div key={i} className="h-72 animate-pulse rounded-2xl bg-ink/5" />
             ))}
           </div>
+        ) : error ? (
+          <div role="alert" className="text-sm text-rose-600">{error} <button className="font-bold underline" onClick={load}>Retry</button></div>
         ) : talent.length === 0 ? (
           <EmptyState title="No talent found" body="Try a broader search term." />
         ) : (

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PaymentGatewayModal } from '@/components/payment-gateway-modal';
 import { EmptyState } from '@/components/ui';
 import { api, formatUSD, timeAgo } from '@/lib/api';
@@ -23,14 +23,23 @@ export function WalletPanel() {
   const [withdrawAmount, setWithdrawAmount] = useState(500);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const loadVersion = useRef(0);
 
   const load = useCallback(async () => {
-    const d = await api.wallet();
-    setData(d);
+    const version = ++loadVersion.current;
+    setLoadError('');
+    try {
+      const d = await api.wallet();
+      if (version === loadVersion.current) setData(d);
+    } catch (error) {
+      if (version === loadVersion.current) setLoadError(error instanceof Error ? error.message : 'Could not load wallet.');
+    }
   }, []);
 
   useEffect(() => {
     load();
+    return () => { loadVersion.current++; };
   }, [load]);
 
   const withdraw = async () => {
@@ -47,7 +56,7 @@ export function WalletPanel() {
     }
   };
 
-  if (!data) {
+  if (!data && !loadError) {
     return (
       <div className="grid gap-4 md:grid-cols-2">
         {[...Array(2)].map((_, i) => (
@@ -57,10 +66,19 @@ export function WalletPanel() {
     );
   }
 
+  if (!data) {
+    return <div role="alert" className="text-sm text-rose-600">Could not load wallet: {loadError} <button className="font-bold underline" onClick={load}>Retry</button></div>;
+  }
+
   const { wallet, transactions, payment_methods } = data;
+  const escrowAmount = isClient ? wallet.blocked_balance : data.pending_escrow_usd;
+  const escrowDisplay = typeof escrowAmount === 'number' && Number.isFinite(escrowAmount)
+    ? formatUSD(escrowAmount)
+    : 'Unavailable';
 
   return (
     <div>
+      {loadError && <div role="alert" className="mb-4 text-sm text-rose-600">Wallet could not be refreshed: {loadError} <button className="font-bold underline" onClick={load}>Retry</button></div>}
       {/* Balance cards */}
       <div className="grid gap-6 md:grid-cols-[1.4fr_1fr]">
         <div className="rounded-2xl bg-gradient-to-br from-navy to-ink p-8 text-paper">
@@ -73,10 +91,10 @@ export function WalletPanel() {
           <div className="mt-6 flex items-center gap-6">
             <div>
               <div className="font-mono text-[10px] uppercase tracking-widest text-paper/50">
-                {isClient ? 'Blocked in Escrow' : 'Pending'}
+                {isClient ? 'Blocked in Escrow' : 'Pending Escrow'}
               </div>
               <div className="mt-1 font-display text-xl font-bold text-amber-300">
-                {formatUSD(wallet.blocked_balance)}
+                {escrowDisplay}
               </div>
             </div>
             <div className="h-10 w-px bg-paper/20" />
@@ -103,12 +121,13 @@ export function WalletPanel() {
                   <span className="font-mono text-[10px] uppercase tracking-widest text-paper/50">Withdraw</span>
                   <input
                     type="number"
+                    min={1}
                     value={withdrawAmount}
                     onChange={(e) => setWithdrawAmount(Number(e.target.value))}
                     className="mt-1 w-28 rounded-lg bg-paper/10 px-3 py-2 text-sm text-paper outline-none"
                   />
                 </label>
-                <button onClick={withdraw} disabled={busy} className="btn-ink bg-paper text-coal hover:bg-paper/90 disabled:opacity-50">
+                <button onClick={withdraw} disabled={busy || !Number.isFinite(withdrawAmount) || withdrawAmount <= 0} className="btn-ink bg-paper text-coal hover:bg-paper/90 disabled:opacity-50">
                   Payout
                 </button>
               </div>
@@ -119,11 +138,12 @@ export function WalletPanel() {
 
         {/* QuickRide-style explainer / escrow security */}
         <div className="card p-6">
-          <div className="mono-label text-accent">🔒 Secured Escrow</div>
+          <div className="mono-label text-accent">Demo Escrow</div>
           <p className="mt-3 text-sm text-ink/70">
             {isClient
-              ? 'When you fund an engagement, the amount is blocked in escrow — guaranteeing the contributor gets paid while protecting your funds until you release on verified delivery.'
-              : 'When a client funds your engagement, the amount is blocked in their wallet and guaranteed to you. On release, it lands in your available balance instantly.'}
+              ? 'Funding an engagement moves a simulated amount into escrow. Release transfers it to the contributor’s demo balance.'
+              : 'Pending escrow includes simulated funds held for your engagements, including funds awaiting a dispute outcome. They become available in your demo balance only if released.'}
+            {' '}These are demo balances, not real funds.
           </p>
           <div className="mt-5 grid grid-cols-2 gap-3">
             <div className="rounded-xl bg-ink/5 p-3">
@@ -131,8 +151,8 @@ export function WalletPanel() {
               <div className="mono-label mt-1">Spendable</div>
             </div>
             <div className="rounded-xl bg-amber-50 dark:bg-amber-500/15 p-3">
-              <div className="font-display text-lg font-bold text-amber-700 dark:text-amber-200">{formatUSD(wallet.blocked_balance)}</div>
-              <div className="mono-label mt-1">Blocked</div>
+              <div className="font-display text-lg font-bold text-amber-700 dark:text-amber-200">{escrowDisplay}</div>
+              <div className="mono-label mt-1">{isClient ? 'Blocked' : 'Pending Escrow'}</div>
             </div>
           </div>
         </div>
@@ -177,7 +197,7 @@ export function WalletPanel() {
             <EmptyState title="No transactions yet" body="Your wallet activity will appear here." />
           </div>
         ) : (
-          <div className="mt-4 overflow-hidden rounded-2xl border border-ink/10">
+          <div className="mt-4 overflow-x-auto rounded-2xl border border-ink/10">
             <table className="w-full text-left text-sm">
               <thead className="bg-coal text-paper">
                 <tr className="font-mono text-[11px] uppercase tracking-wide">
@@ -208,7 +228,7 @@ export function WalletPanel() {
 
       <PaymentGatewayModal
         open={gatewayOpen}
-        onClose={() => setGatewayOpen(false)}
+        onClose={() => { setGatewayOpen(false); load(); }}
         onSuccess={() => load()}
         holderName={user?.full_name}
       />

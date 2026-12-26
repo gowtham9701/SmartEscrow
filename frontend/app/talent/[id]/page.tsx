@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import { SiteHeader } from '@/components/site-header';
 import { SiteFooter } from '@/components/site-footer';
 import { Avatar, SkillChips, Stars } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import type { User } from '@/lib/types';
 
 export default function TalentProfilePage() {
@@ -14,14 +14,25 @@ export default function TalentProfilePage() {
   const [t, setT] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setNotFound(false);
+    setLoadError('');
     api
       .getTalent(id)
-      .then(setT)
-      .catch(() => setNotFound(true))
-      .finally(() => setLoading(false));
-  }, [id]);
+      .then((profile) => { if (active) setT(profile); })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 404) setNotFound(true);
+        else setLoadError(err instanceof Error ? err.message : 'Could not load profile.');
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [id, attempt]);
 
   if (loading) {
     return (
@@ -34,12 +45,13 @@ export default function TalentProfilePage() {
     );
   }
 
-  if (notFound || !t) {
+  if (notFound || loadError || !t) {
     return (
       <div className="min-h-screen bg-bone">
         <SiteHeader />
         <div className="container-x py-20 text-center">
-          <h1 className="display text-3xl">Profile not found</h1>
+          <h1 className="display text-3xl">{loadError ? 'Could not load profile' : 'Profile not found'}</h1>
+          {loadError && <p role="alert" className="mt-4 text-rose-600">{loadError} <button className="font-bold underline" onClick={() => setAttempt((n) => n + 1)}>Retry</button></p>}
           <Link href="/talent" className="btn-navy mt-6">Back to talent</Link>
         </div>
       </div>
@@ -121,9 +133,9 @@ export default function TalentProfilePage() {
               <span className="font-sans text-sm font-normal text-ink/50">/hr</span>
             </div>
             <div className="mono-label mt-1">base rate · {t.availability}</div>
-            <Link href="/jobs/new" className="btn-navy mt-6 w-full">Invite to a Role</Link>
+            <Link href="/jobs/new" className="btn-navy mt-6 w-full">Post a Role</Link>
             <p className="mt-3 text-center font-mono text-[10px] text-ink/50">
-              Post a job to start an engagement with this contributor.
+              Post a job, then review and hire contributors who apply.
             </p>
           </div>
 

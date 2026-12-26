@@ -16,6 +16,7 @@ import secrets
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from jose import jwt
 
@@ -940,8 +941,15 @@ def _split_escrow(pay: dict) -> None:
 
 def wallet_summary(user_id: str) -> dict:
     wallet = ensure_wallet(user_id)
+    payments = db.op_find("payment", contributor_id=user_id)
+    pending_escrow = sum(
+        (Decimal(str(p.get("amount_usd") or 0)) for p in payments
+         if p.get("status") in ("in_escrow", "disputed_hold")),
+        Decimal("0"),
+    )
     return {
         "wallet": wallet,
+        "pending_escrow_usd": float(pending_escrow),
         "transactions": wallet_transactions(user_id),
         "payment_methods": list_cards(user_id),
         "stakes": [s for s in db.op_find("stake", user_id=user_id, status="held")],
@@ -1366,7 +1374,7 @@ def process_github_merge(repo: str, delivery_id: str = "", branch: str = "") -> 
     return {"status": "processed", "repo": repo, "payments_released": released}
 
 
-
+def recommend_jobs_for(contributor_id: str, limit: int = 4) -> list[dict]:
     user = get_user(contributor_id)
     if not user or user["role"] != "contributor":
         return list_jobs()[:limit]

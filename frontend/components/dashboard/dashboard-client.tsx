@@ -47,13 +47,20 @@ export function DashboardClient() {
   const [tab, setTab] = useState('overview');
   const [busy, setBusy] = useState(false);
   const [firmOpen, setFirmOpen] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const needsFirm = isClient && !user?.firm_verified;
   const needsResume = !isClient && !(user?.resume_text || user?.resume_url);
 
   const load = useCallback(async () => {
-    const d = await api.dashboard();
-    setData(d as DashboardData);
+    setLoadError('');
+    try {
+      const d = await api.dashboard();
+      setData(d as DashboardData);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Could not load the dashboard.');
+    }
   }, []);
 
   useEffect(() => {
@@ -62,9 +69,14 @@ export function DashboardClient() {
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
+    setActionError('');
     try {
       await fn();
       await load();
+      return true;
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Action failed.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -113,13 +125,22 @@ export function DashboardClient() {
       </section>
 
       <section className="container-x py-8">
-        {!data ? (
+        {loadError && (
+          <div role="alert" className="mb-4 rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200">
+            Dashboard could not be refreshed: {loadError}{' '}
+            <button onClick={load} className="font-bold underline">Retry</button>
+          </div>
+        )}
+        {actionError && (
+          <div role="alert" className="mb-4 rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200">{actionError}</div>
+        )}
+        {!data && !loadError ? (
           <div className="grid gap-4 md:grid-cols-4">
             {[...Array(4)].map((_, i) => (
               <div key={i} className="h-28 animate-pulse rounded-2xl bg-ink/5" />
             ))}
           </div>
-        ) : (
+        ) : data ? (
           <>
             {tab === 'overview' && (
               <Overview
@@ -159,7 +180,7 @@ export function DashboardClient() {
             )}
             {tab === 'profile' && <ProfileEditor />}
           </>
-        )}
+        ) : null}
       </section>
 
       <FirmRegisterModal
@@ -487,8 +508,8 @@ function EngagementsPanel({
   engagements: Engagement[];
   isClient: boolean;
   busy: boolean;
-  onLog: (id: string, hours: number, note: string) => void;
-  onFundEscrow: (id: string, hours: number) => void;
+  onLog: (id: string, hours: number, note: string) => Promise<boolean>;
+  onFundEscrow: (id: string, hours: number) => Promise<boolean>;
 }) {
   const [logId, setLogId] = useState<string | null>(null);
   const [hours, setHours] = useState(8);
@@ -542,16 +563,15 @@ function EngagementsPanel({
                 <div className="flex flex-wrap items-end gap-3 rounded-xl bg-amber-50 dark:bg-amber-500/15 p-4">
                   <label className="block">
                     <span className="mono-label mb-1 block">Hours to block</span>
-                    <input type="number" min={1} value={fundHours} onChange={(ev) => setFundHours(Number(ev.target.value))} className="input w-28" />
+                    <input type="number" min={1} max={1000} value={fundHours} onChange={(ev) => setFundHours(Number(ev.target.value))} className="input w-28" />
                   </label>
                   <div className="font-mono text-xs text-ink/60">
                     = {formatUSD(fundHours * e.hourly_rate)} blocked in escrow
                   </div>
                   <button
-                    disabled={busy}
-                    onClick={() => {
-                      onFundEscrow(e.id, fundHours);
-                      setFundId(null);
+                    disabled={busy || !Number.isInteger(fundHours) || fundHours < 1 || fundHours > 1000}
+                    onClick={async () => {
+                      if (await onFundEscrow(e.id, fundHours)) setFundId(null);
                     }}
                     className="btn-navy disabled:opacity-50"
                   >
@@ -572,18 +592,19 @@ function EngagementsPanel({
                 <div className="flex flex-wrap items-end gap-3 rounded-xl bg-ink/5 p-4">
                   <label className="block">
                     <span className="mono-label mb-1 block">Hours</span>
-                    <input type="number" min={1} value={hours} onChange={(ev) => setHours(Number(ev.target.value))} className="input w-24" />
+                    <input type="number" min={1} max={168} value={hours} onChange={(ev) => setHours(Number(ev.target.value))} className="input w-24" />
                   </label>
                   <label className="block flex-1">
                     <span className="mono-label mb-1 block">Note</span>
                     <input value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="What did you work on?" className="input" />
                   </label>
                   <button
-                    disabled={busy}
-                    onClick={() => {
-                      onLog(e.id, hours, note);
-                      setLogId(null);
-                      setNote('');
+                    disabled={busy || !Number.isInteger(hours) || hours < 1 || hours > 168}
+                    onClick={async () => {
+                      if (await onLog(e.id, hours, note)) {
+                        setLogId(null);
+                        setNote('');
+                      }
                     }}
                     className="btn-navy disabled:opacity-50"
                   >
@@ -618,7 +639,7 @@ function PaymentsPanel({
     return <EmptyState title="No payments yet" body="Escrow records appear here once engagements are funded." />;
   }
   return (
-    <div className="overflow-hidden rounded-2xl border border-ink/10">
+    <div className="overflow-x-auto rounded-2xl border border-ink/10">
       <table className="w-full text-left text-sm">
         <thead className="bg-coal text-paper">
           <tr className="font-mono text-[11px] uppercase tracking-wide">

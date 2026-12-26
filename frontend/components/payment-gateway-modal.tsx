@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { api, formatUSD } from '@/lib/api';
+import { api, ApiError, formatUSD } from '@/lib/api';
 import type { Wallet } from '@/lib/types';
 
 type Step = 'amount' | 'card' | 'pin' | 'processing' | 'success' | 'error';
@@ -34,6 +34,7 @@ export function PaymentGatewayModal({
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState('');
+  const [uncertain, setUncertain] = useState(false);
   const [result, setResult] = useState<{ brand: string; last4: string; ref: string } | null>(null);
 
   if (!open) return null;
@@ -46,7 +47,10 @@ export function PaymentGatewayModal({
     setExpYear('');
     setCvv('');
     setPin('');
+    setShowPin(false);
+    setAmount(presetAmount || 1000);
     setError('');
+    setUncertain(false);
     setResult(null);
   };
 
@@ -58,6 +62,7 @@ export function PaymentGatewayModal({
   const submitPayment = async () => {
     setStep('processing');
     setError('');
+    setUncertain(false);
     // Simulated gateway latency for realism.
     await new Promise((r) => setTimeout(r, 1800));
     try {
@@ -75,7 +80,11 @@ export function PaymentGatewayModal({
       setStep('success');
       onSuccess(res.wallet);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Payment failed');
+      const unknownStatus = !(err instanceof ApiError) || err.status >= 500;
+      setUncertain(unknownStatus);
+      setError(unknownStatus
+        ? 'Payment status is unknown and may still change. Check wallet history before retrying.'
+        : err.message);
       setStep('error');
     }
   };
@@ -88,7 +97,7 @@ export function PaymentGatewayModal({
           <div className="flex items-center gap-2">
             <span className="font-mono text-[11px] uppercase tracking-[0.18em]">🔒 SmartEscrow Pay</span>
           </div>
-          <button onClick={close} className="font-mono text-lg leading-none text-paper/70 hover:text-paper">
+          <button onClick={close} disabled={step === 'processing'} aria-label="Close payment" className="font-mono text-lg leading-none text-paper/70 hover:text-paper disabled:opacity-40">
             ×
           </button>
         </div>
@@ -121,7 +130,7 @@ export function PaymentGatewayModal({
                   </button>
                 ))}
               </div>
-              <button onClick={() => setStep('card')} className="btn-navy mt-6 w-full">
+              <button onClick={() => setStep('card')} disabled={!Number.isFinite(amount) || amount < 10} className="btn-navy mt-6 w-full disabled:opacity-50">
                 Continue
               </button>
             </div>
@@ -245,11 +254,11 @@ export function PaymentGatewayModal({
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-rose-100 dark:bg-rose-500/25 text-3xl text-rose-600 dark:text-rose-300">
                 ×
               </div>
-              <div className="mt-5 font-display text-2xl font-bold tracking-tight">Payment Failed</div>
+              <div className="mt-5 font-display text-2xl font-bold tracking-tight">Payment not confirmed</div>
               <p className="mt-2 text-sm text-rose-600 dark:text-rose-300">{error}</p>
               <div className="mt-6 flex w-full gap-3">
-                <button onClick={close} className="btn-ghost flex-1">Cancel</button>
-                <button onClick={() => setStep('card')} className="btn-navy flex-1">Try Again</button>
+                <button onClick={close} className="btn-ghost flex-1">{uncertain ? 'Close and check wallet' : 'Cancel'}</button>
+                {!uncertain && <button onClick={() => setStep('card')} className="btn-navy flex-1">Try Again</button>}
               </div>
             </div>
           )}

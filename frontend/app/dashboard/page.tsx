@@ -7,12 +7,24 @@ import { DashboardClient } from '@/components/dashboard/dashboard-client';
 import { SiteHeader } from '@/components/site-header';
 
 export default function DashboardPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, authError } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (!loading && !user) router.push('/login');
-  }, [user, loading, router]);
+    if (!loading && !user && !authError) router.push('/login');
+  }, [user, loading, authError, router]);
+
+  if (!loading && !user && authError) {
+    return (
+      <div className="min-h-screen bg-bone">
+        <SiteHeader />
+        <div role="alert" className="container-x py-20 text-sm text-rose-600">
+          Could not restore your session: {authError}{' '}
+          <button onClick={() => window.location.reload()} className="font-bold underline">Retry</button>
+        </div>
+      </div>
+    );
+  }
 
   if (loading || !user) {
     return (

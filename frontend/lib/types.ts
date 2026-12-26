@@ -251,6 +251,7 @@ export interface Stake {
 
 export interface WalletSummary {
   wallet: Wallet;
+  pending_escrow_usd?: number;
   transactions: WalletTransaction[];
   payment_methods: PaymentMethod[];
   stakes?: Stake[];

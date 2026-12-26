@@ -42,7 +42,18 @@ export function clearSession() {
 export function getStoredUser(): User | null {
   if (typeof window === 'undefined') return null;
   const raw = localStorage.getItem(USER_KEY);
-  return raw ? (JSON.parse(raw) as User) : null;
+  try {
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    localStorage.removeItem(USER_KEY);
+    return null;
+  }
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -53,16 +64,33 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE}${PREFIX}${path}`, { ...options, headers });
+  const isRead = !options.method || options.method === 'GET';
+  const controller = isRead && !options.signal ? new AbortController() : null;
+  const timeout = controller ? setTimeout(() => controller.abort(), 20000) : null;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${PREFIX}${path}`, {
+      ...options,
+      headers,
+      signal: controller?.signal || options.signal,
+    });
+  } catch (error) {
+    if (controller?.signal.aborted) throw new Error('Request timed out. Please try again.');
+    throw new Error(isRead
+      ? 'Unable to reach the server. Please check your connection and try again.'
+      : 'Unable to reach the server. The action may have completed; check its status before retrying.');
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
       const body = await res.json();
-      detail = body.detail || detail;
+      if (typeof body.detail === 'string') detail = body.detail;
     } catch {
       /* ignore */
     }
-    throw new Error(detail);
+    throw new ApiError(detail, res.status);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -214,10 +242,23 @@ export const api = {
     pin: string;
     holder_name: string;
     save_card?: boolean;
-  }) => request<{ success: boolean; status: string; gateway_ref: string; brand: string; last4: string; amount: number; wallet: Wallet }>(
-    '/wallet/deposit',
-    { method: 'POST', body: JSON.stringify(payload) },
-  ),
+  }) => {
+    const controller = new AbortController();
+    let timeout: ReturnType<typeof setTimeout>;
+    const deadline = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => {
+        reject(new Error('Payment status is unknown. It may still be processed; check wallet history before retrying.'));
+        controller.abort();
+      }, 20000);
+    });
+    return Promise.race([
+      request<{ success: boolean; status: string; gateway_ref: string; brand: string; last4: string; amount: number; wallet: Wallet }>(
+        '/wallet/deposit',
+        { method: 'POST', body: JSON.stringify(payload), signal: controller.signal },
+      ),
+      deadline,
+    ]).finally(() => clearTimeout(timeout));
+  },
   withdraw: (amount: number) =>
     request<{ success: boolean; wallet: Wallet }>('/wallet/withdraw', {
       method: 'POST',

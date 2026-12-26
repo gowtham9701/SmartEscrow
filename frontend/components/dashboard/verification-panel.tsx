@@ -33,13 +33,18 @@ export function VerificationPanel() {
   const [username, setUsername] = useState(user?.github_username || '');
   const [state, setState] = useState<Verification | null>(null);
   const [error, setError] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [pollingPaused, setPollingPaused] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       const v = await api.verification();
       setState(v);
+      setError('');
       return v;
-    } catch {
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load verification status.');
+      setPollingPaused(true);
       return null;
     }
   }, []);
@@ -50,20 +55,25 @@ export function VerificationPanel() {
 
   // Poll while a verification is running.
   useEffect(() => {
-    if (state?.status !== 'verifying') return;
-    const id = setInterval(async () => {
+    if (state?.status !== 'verifying' || pollingPaused) return;
+    let active = true;
+    let id: ReturnType<typeof setTimeout>;
+    const poll = async () => {
       const v = await refresh();
+      if (!active) return;
       if (v && v.status !== 'verifying') {
-        clearInterval(id);
         try {
           setUser(await api.me());
         } catch {
-          /* ignore */
+          setError('Verification finished, but your profile could not be refreshed.');
         }
+      } else if (v) {
+        id = setTimeout(poll, 4000);
       }
-    }, 4000);
-    return () => clearInterval(id);
-  }, [state?.status, refresh, setUser]);
+    };
+    id = setTimeout(poll, 4000);
+    return () => { active = false; clearTimeout(id); };
+  }, [state?.status, refresh, setUser, pollingPaused]);
 
   const start = async () => {
     setError('');
@@ -71,11 +81,15 @@ export function VerificationPanel() {
       setError('Enter your GitHub username.');
       return;
     }
+    setStarting(true);
     try {
       await api.verifyGithub(username.trim());
+      setPollingPaused(false);
       setState({ status: 'verifying', username: username.trim() });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start verification.');
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -87,9 +101,9 @@ export function VerificationPanel() {
       <div className="mono-label text-accent">AI Technical Verification</div>
       <h2 className="display mt-3 text-2xl">Prove your skill with code, not keywords</h2>
       <p className="mt-2 text-sm text-ink/70">
-        We analyze your public GitHub repositories — languages, real code quality
-        (cyclomatic complexity &amp; maintainability), delivery velocity, impact, and
-        testing discipline — to produce an objective talent grade.
+        We analyze public GitHub repository signals, including languages, activity,
+        and available code metrics, to estimate a talent grade. This does not
+        verify account ownership or guarantee ability.
       </p>
 
       <div className="mt-6 card p-5">
@@ -100,16 +114,24 @@ export function VerificationPanel() {
             placeholder="e.g. octocat"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            disabled={verifying}
+            disabled={verifying || starting}
           />
-          <button className="btn-navy" onClick={start} disabled={verifying}>
-            {verifying ? 'Verifying…' : done ? 'Re-verify' : 'Verify my GitHub'}
+          <button className="btn-navy" onClick={start} disabled={verifying || starting}>
+            {starting ? 'Starting…' : verifying ? 'Verifying…' : done ? 'Re-verify' : 'Verify my GitHub'}
           </button>
         </div>
-        {error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
+        {error && <p role="alert" className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error} {pollingPaused && <button className="font-bold underline" onClick={async () => {
+          const v = await refresh();
+          if (v) {
+            setPollingPaused(false);
+            if (v.status === 'done') {
+              try { setUser(await api.me()); } catch { setError('Verification finished, but your profile could not be refreshed.'); }
+            }
+          }
+        }}>Retry status</button>}</p>}
         {verifying && (
           <p className="mt-3 font-mono text-xs text-ink/60">
-            ⏳ Analyzing <strong>{state?.username}</strong>&apos;s repositories… this can take up to a minute.
+            ⏳ {pollingPaused ? 'Status checks paused.' : <>Analyzing <strong>{state?.username}</strong>&apos;s repositories… this can take up to a minute.</>}
           </p>
         )}
         {state?.status === 'failed' && (
@@ -163,7 +185,7 @@ export function VerificationPanel() {
 
           {state.verified_skills && state.verified_skills.length > 0 && (
             <div className="mt-6">
-              <div className="mono-label text-ink/60">Verified Skills (from real code)</div>
+              <div className="mono-label text-ink/60">Skills detected from public repositories</div>
               <div className="mt-2 flex flex-wrap gap-2">
                 {state.verified_skills.map((s) => (
                   <span key={s} className="chip border-emerald-400/50 text-emerald-700 dark:text-emerald-300">
